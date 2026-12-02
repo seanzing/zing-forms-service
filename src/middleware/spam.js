@@ -276,6 +276,12 @@ function validateSubmission(req, res, next) {
   // Finally, Duda dmform-N values that are unmistakably an email/phone.
   sniffDudaContact(req.body);
 
+  // email/phone/message are stored in text columns; two inputs sharing one
+  // of these names arrive as an array, so flatten to a single string.
+  for (const k of ['email', 'phone', 'message']) {
+    if (Array.isArray(req.body[k])) req.body[k] = flatValue(req.body[k]);
+  }
+
   const { site_id, email, phone } = req.body;
 
   // Accept multiple common name field variants

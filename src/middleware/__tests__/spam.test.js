@@ -267,6 +267,21 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(r2.req.body.email, 'cee@example.invalid');
   });
 
+  test('array-valued email / phone / message are flattened to strings (text columns)', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'x', name: 'A', email: ['a@b.invalid', ''], phone: ['555-0107'], message: ['Line one', 'Line two'],
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.email, 'a@b.invalid');
+    assert.equal(req.body.phone, '555-0107');
+    assert.equal(req.body.message, 'Line one Line two');
+  });
+
+  test('other array fields (checkbox groups) are left as arrays for the email to list', () => {
+    const { req } = runMiddleware({ site_id: 'x', name: 'A', email: 'a@b.invalid', services: ['Epoxy', 'Painting'] });
+    assert.deepEqual(req.body.services, ['Epoxy', 'Painting']);
+  });
+
   test('"contact" with neither an email nor 7+ digits is ignored (not guessed)', () => {
     const { req, nextCalled } = runMiddleware({ site_id: 'x', name: 'A', contact: 'call me' });
     assert.equal(req.body.email, undefined);
