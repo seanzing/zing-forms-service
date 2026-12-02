@@ -314,6 +314,34 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(nextCalled, true);
   });
 
+  // ── Duda forms with no labels at all (2026-12-02) ──
+  test('FIXitRus: unlabelled dmform values that are exactly an email / phone are used', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'kmijcmi0', form_type: 'support',
+      'dmform-0': 'Fred', 'dmform-4': 'Fix', 'dmform-1': 'ff@example.invalid', 'dmform-2': '(555) 010-2040',
+      service: 'Kitchen remodel', city: 'Austin', 'dmform-3': 'Call me at 555 010 9999 after 5',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.email, 'ff@example.invalid');
+    assert.equal(req.body.phone, '(555) 010-2040');
+  });
+
+  test('a free-text dmform value that only contains a number is not taken as the phone', () => {
+    const { req } = runMiddleware({ site_id: 'x', 'dmform-3': 'Call me at 555 010 9999 after 5' });
+    assert.equal(req.body.phone, undefined);
+  });
+
+  test('a ZIP+4 in a dmform field is not taken as the phone', () => {
+    const { req } = runMiddleware({ site_id: 'x', 'dmform-5': '12345-6789', 'dmform-1': 'z@example.invalid' });
+    assert.equal(req.body.phone, undefined);
+    assert.equal(req.body.email, 'z@example.invalid');
+  });
+
+  test('value sniffing only applies to dmform-N, never to named fields', () => {
+    const { req } = runMiddleware({ site_id: 'x', referral: 'friend@example.invalid', name: 'A' });
+    assert.equal(req.body.email, undefined);
+  });
+
   test('lowercase full_name still works', () => {
     const { req, nextCalled } = runMiddleware({
       site_id: 'x',

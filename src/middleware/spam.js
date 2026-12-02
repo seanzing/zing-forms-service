@@ -244,6 +244,23 @@ function normalizeFromFieldLabels(body) {
   }
 }
 
+// Last resort for Duda forms that ship no labels at all (FIXitRus kmijcmi0:
+// dmform-0..4, no label-dmform-N, no _field_labels). dmform-N names carry no
+// meaning, so if email/phone are still missing, take a dmform value that is
+// *entirely* an email address or *entirely* a phone number. Strict full-match
+// only; free-text fields that merely contain a number are not touched.
+const STRICT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const STRICT_PHONE = /^\+?[\d\s().-]{7,20}$/;
+function sniffDudaContact(body) {
+  for (const key of Object.keys(body)) {
+    if (!/^dmform-\d+$/.test(key)) continue;
+    const v = String(flatValue(body[key]) ?? '').trim();
+    if (isBlank(body.email) && STRICT_EMAIL.test(v)) body.email = v;
+    // >= 10 digits: a full phone number, so a ZIP+4 ("12345-6789") is never taken.
+    else if (isBlank(body.phone) && STRICT_PHONE.test(v) && (v.match(/\d/g) || []).length >= 10) body.phone = v;
+  }
+}
+
 function validateSubmission(req, res, next) {
   // Normalize Duda-style fields first
   normalizeDudaFields(req.body);
@@ -254,6 +271,9 @@ function validateSubmission(req, res, next) {
 
   // Then use Pixel's _field_labels for fields neither pass recognised.
   normalizeFromFieldLabels(req.body);
+
+  // Finally, Duda dmform-N values that are unmistakably an email/phone.
+  sniffDudaContact(req.body);
 
   const { site_id, email, phone } = req.body;
 
