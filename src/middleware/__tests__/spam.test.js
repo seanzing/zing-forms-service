@@ -259,6 +259,14 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(req.body.name, 'Real Name');
   });
 
+  test('Energy Savers / Crime Decon: a "Reply" field routes by value', () => {
+    const r1 = runMiddleware({ site_id: 'ufw4pqfe', Name: 'Ed', Preference: 'Call', Reply: '555-010-2050', Details: 'Roof leak' });
+    assert.equal(r1.nextCalled, true);
+    assert.equal(r1.req.body.phone, '555-010-2050');
+    const r2 = runMiddleware({ site_id: 'uyncqgqq', name: 'Cee', reply: 'cee@example.invalid' });
+    assert.equal(r2.req.body.email, 'cee@example.invalid');
+  });
+
   test('"contact" with neither an email nor 7+ digits is ignored (not guessed)', () => {
     const { req, nextCalled } = runMiddleware({ site_id: 'x', name: 'A', contact: 'call me' });
     assert.equal(req.body.email, undefined);

@@ -153,9 +153,10 @@ const HUMAN_LABEL_ALIASES = {
 const PREFIXED_FIELD = /^[a-z]{1,3} (name|full name|email|phone|msg|message)$/;
 const PREFIXED_TARGET = { 'name': 'name', 'full name': 'name', 'email': 'email', 'phone': 'phone', 'msg': 'message', 'message': 'message' };
 
-// A single "contact" box that takes either an email or a phone
-// (Kitchen & Bath "contact", Hookline "hl-contact").
-const CONTACT_FIELD = /^([a-z]{1,3} )?contact$/;
+// A single "contact" / "reply" box that takes either an email or a phone
+// (Kitchen & Bath "contact", Hookline "hl-contact", Energy Savers ufw4pqfe
+// "Reply" (tel input), Crime Decon uyncqgqq "reply" = "Phone Or Email").
+const CONTACT_FIELD = /^([a-z]{1,3} )?(contact|reply)$/;
 
 // Duplicate inputs with the same name arrive as arrays (multer/qs), e.g.
 // Retro-man's first+last name are both name="contact_name" → ["John","Smith"].
