@@ -208,6 +208,42 @@ function normalizeHumanLabels(body) {
   }
 }
 
+// Pixel ships a hidden `_field_labels` JSON { fieldName: "Question text" }
+// on every injected form. Use it to identify fields whose *name* we don't
+// recognise but whose *label* we do, e.g. dmform-0 → "Name" (Care Notary
+// mq89fkjb, Savon 38brt9za: Duda fields with no label-dmform-N companion).
+// Only keys that no key-based rule already recognised are considered, and
+// only empty canonical fields are filled.
+function keyIsRecognised(key) {
+  const norm = key.toLowerCase().trim().replace(/[\s_-]+/g, ' ');
+  return Boolean(HUMAN_LABEL_ALIASES[norm] || PREFIXED_FIELD.test(norm) || CONTACT_FIELD.test(norm));
+}
+
+function normalizeFromFieldLabels(body) {
+  let labels = body._field_labels;
+  if (typeof labels === 'string') {
+    try { labels = JSON.parse(labels); } catch { return; }
+  }
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) return;
+  for (const [key, label] of Object.entries(labels)) {
+    if (typeof label !== 'string' || !(key in body) || keyIsRecognised(key)) continue;
+    const value = flatValue(body[key]);
+    if (isBlank(value)) continue;
+    const nl = label.toLowerCase()
+      .replace(/\(required\)/g, '')
+      .replace(/[*:?]+/g, ' ')
+      .replace(/[\s_-]+/g, ' ')
+      .trim();
+    if (/\b(phone|email)\b.*\b(phone|email)\b/.test(nl) || nl === 'contact') {
+      routeContactValue(body, value); // "Phone / Email"
+      continue;
+    }
+    const canonical = HUMAN_LABEL_ALIASES[nl];
+    if (!canonical || !isBlank(flatValue(body[canonical]))) continue;
+    body[canonical] = value;
+  }
+}
+
 function validateSubmission(req, res, next) {
   // Normalize Duda-style fields first
   normalizeDudaFields(req.body);
@@ -215,6 +251,9 @@ function validateSubmission(req, res, next) {
   // Then mirror case-insensitive human labels (Full name, Email, Phone, etc.)
   // onto canonical keys.
   normalizeHumanLabels(req.body);
+
+  // Then use Pixel's _field_labels for fields neither pass recognised.
+  normalizeFromFieldLabels(req.body);
 
   const { site_id, email, phone } = req.body;
 

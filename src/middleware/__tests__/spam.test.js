@@ -271,6 +271,49 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(req.body.name, undefined);
   });
 
+  // ── _field_labels as a label source (2026-12-02) ──
+  test('Savon: dmform fields with no label-dmform companions resolve via _field_labels', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: '38brt9za',
+      _field_labels: JSON.stringify({ 'dmform-0': 'First name', 'dmform-4': 'Last name', 'dmform-1': 'Email address', 'dmform-2': 'Phone number', service: 'How can we help?', 'dmform-3': 'Message or comment' }),
+      'dmform-0': 'Sally', 'dmform-4': 'Vee', 'dmform-1': 'sv@example.invalid', 'dmform-2': '5550105', service: 'Windshield', 'dmform-3': '2019 Civic',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Sally Vee');
+    assert.equal(req.body.email, 'sv@example.invalid');
+    assert.equal(req.body.phone, '5550105');
+  });
+
+  test('Care Notary: label "Name (Required)" style with punctuation resolves', () => {
+    const { req } = runMiddleware({
+      site_id: 'mq89fkjb',
+      _field_labels: { 'dmform-0': 'Name (Required)', 'dmform-1': 'Email:', 'dmform-2': 'Phone' },
+      'dmform-0': 'Nora', 'dmform-1': 'n@example.invalid', 'dmform-2': '',
+    });
+    assert.equal(req.body.name, 'Nora');
+    assert.equal(req.body.email, 'n@example.invalid');
+  });
+
+  test('a "Phone / Email" label routes by value', () => {
+    const { req } = runMiddleware({
+      site_id: 'x', _field_labels: '{"reach":"Phone / Email"}', reach: 'r@example.invalid', name: 'R',
+    });
+    assert.equal(req.body.email, 'r@example.invalid');
+  });
+
+  test('labels never override a key-based match (Retro-man ships a wrong label "Lname" for contact_name)', () => {
+    const { req } = runMiddleware({
+      site_id: 'xj6w0429', _field_labels: '{"contact_name":"Lname","phone":"Fphone"}', contact_name: ['John', 'Smith'], phone: '5550106',
+    });
+    assert.equal(req.body.name, 'John Smith');
+    assert.equal(req.body.last_name, undefined);
+  });
+
+  test('malformed _field_labels is ignored, not fatal', () => {
+    const { nextCalled } = runMiddleware({ site_id: 'x', _field_labels: '{not json', email: 'a@b.invalid' });
+    assert.equal(nextCalled, true);
+  });
+
   test('lowercase full_name still works', () => {
     const { req, nextCalled } = runMiddleware({
       site_id: 'x',
