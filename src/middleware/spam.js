@@ -136,7 +136,45 @@ const HUMAN_LABEL_ALIASES = {
   'tell us more': 'message',
   // subject
   'subject': 'subject',
+  // 2026-12-02 — name spellings seen on live sites whose leads were all
+  // rejected (production data Oct 1 - Dec 2):
+  'contact name': 'name',   // contact_name — Retro-man xj6w0429, Smart Clean qxcw1uec
+  'fname': 'first_name',    // fname/lname — Kitchen & Bath r0v4dxfu, Total Home Fencing
+  'lname': 'last_name',
+  'guardian': 'name',       // McIntyre SNS dwj1hymv (parent/guardian fills the form)
+  'guardian name': 'name',
+  'parent name': 'name',    // Educational Investments 5okxw6d6
 };
+
+// Short designer prefixes in front of a standard field: f-name, cf-email,
+// hl-msg, wa_phone (Kingdom Fencing 35av3k2s, S&S Security g3ytdhu8,
+// Hookline gdlk49lk, Warrior Nutrition j5jh9fjg). Only 1-3 letter prefixes
+// and only these targets, to keep the rule narrow.
+const PREFIXED_FIELD = /^[a-z]{1,3} (name|full name|email|phone|msg|message)$/;
+const PREFIXED_TARGET = { 'name': 'name', 'full name': 'name', 'email': 'email', 'phone': 'phone', 'msg': 'message', 'message': 'message' };
+
+// A single "contact" box that takes either an email or a phone
+// (Kitchen & Bath "contact", Hookline "hl-contact").
+const CONTACT_FIELD = /^([a-z]{1,3} )?contact$/;
+
+// Duplicate inputs with the same name arrive as arrays (multer/qs), e.g.
+// Retro-man's first+last name are both name="contact_name" → ["John","Smith"].
+function flatValue(v) {
+  return Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean).join(' ') : v;
+}
+
+function isBlank(v) {
+  return v === undefined || v === null || String(v).trim() === '';
+}
+
+function routeContactValue(body, value) {
+  const s = String(value).trim();
+  if (s.includes('@')) {
+    if (isBlank(body.email)) body.email = s;
+  } else if ((s.match(/\d/g) || []).length >= 7) {
+    if (isBlank(body.phone)) body.phone = s;
+  }
+}
 
 function normalizeHumanLabels(body) {
   // Build a lookup of lowercased key → original key so we can mirror without
@@ -152,14 +190,20 @@ function normalizeHumanLabels(body) {
     // only had "first name"/"firstname", never "first-name") resolve the
     // same as their space- and underscore-separated siblings.
     const norm = key.toLowerCase().trim().replace(/[\s_-]+/g, ' ');
-    const canonical = HUMAN_LABEL_ALIASES[norm];
+    if (CONTACT_FIELD.test(norm)) {
+      const v = flatValue(body[key]);
+      if (!isBlank(v)) routeContactValue(body, v);
+      continue;
+    }
+    const prefixed = norm.match(PREFIXED_FIELD);
+    const canonical = HUMAN_LABEL_ALIASES[norm] || (prefixed && PREFIXED_TARGET[prefixed[1]]);
     if (!canonical) continue;
     // Don't overwrite an already-set canonical value. Predictable precedence:
     // whichever key literally matches the canonical wins.
     if (key === canonical) continue;
-    if (body[canonical] !== undefined && body[canonical] !== null && String(body[canonical]).trim() !== '') continue;
-    const value = body[key];
-    if (value === undefined || value === null || String(value).trim() === '') continue;
+    if (!isBlank(flatValue(body[canonical]))) continue;
+    const value = flatValue(body[key]);
+    if (isBlank(value)) continue;
     body[canonical] = value;
   }
 }
@@ -175,13 +219,14 @@ function validateSubmission(req, res, next) {
   const { site_id, email, phone } = req.body;
 
   // Accept multiple common name field variants
+  // flatValue: two inputs sharing one name arrive as an array → "John Smith".
   const name =
-    req.body.name ||
-    req.body.full_name ||
+    flatValue(req.body.name) ||
+    flatValue(req.body.full_name) ||
     req.body.fullName ||
     req.body.your_name ||
     (req.body.first_name
-      ? [req.body.first_name, req.body.last_name].filter(Boolean).join(' ')
+      ? [flatValue(req.body.first_name), flatValue(req.body.last_name)].filter(Boolean).join(' ')
       : null);
 
   // Normalise onto req.body.name so downstream handlers always see it

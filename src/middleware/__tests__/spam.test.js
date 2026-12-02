@@ -206,6 +206,71 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(req.body.message, 'Car will not start');
   });
 
+  // ── 2026-12-02: spellings from live sites whose leads were all rejected ──
+  test('Retro-man: two inputs both named contact_name (array) → name "John Smith"', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'xj6w0429', contact_name: ['John', 'Smith'], phone: '385-555-0000', email: 'js@example.invalid',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'John Smith');
+  });
+
+  test('Kitchen & Bath: fname/lname + combined "contact" holding an email', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'r0v4dxfu', fname: 'Kay', lname: 'Bee', contact: 'kb@example.invalid', message: 'New kitchen',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Kay Bee');
+    assert.equal(req.body.email, 'kb@example.invalid');
+  });
+
+  test('Hookline: hl-name + hl-contact holding a phone + hl-msg', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'gdlk49lk', 'hl-name': 'Hank', 'hl-contact': '(555) 010-2030', 'hl-msg': 'Tow needed',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Hank');
+    assert.equal(req.body.phone, '(555) 010-2030');
+    assert.equal(req.body.message, 'Tow needed');
+  });
+
+  test('prefixed fields: f-name / cf-email / wa_phone / f-msg', () => {
+    const r1 = runMiddleware({ site_id: '35av3k2s', 'f-name': 'Kim', 'f-email': 'k@example.invalid', 'f-msg': 'Fence' });
+    assert.equal(r1.req.body.name, 'Kim');
+    assert.equal(r1.req.body.email, 'k@example.invalid');
+    assert.equal(r1.req.body.message, 'Fence');
+    const r2 = runMiddleware({ site_id: 'g3ytdhu8', 'cf-name': 'Sam', 'cf-phone': '5550103' });
+    assert.equal(r2.req.body.name, 'Sam');
+    assert.equal(r2.req.body.phone, '5550103');
+    const r3 = runMiddleware({ site_id: 'j5jh9fjg', wa_name: 'Wes', wa_email: 'w@example.invalid' });
+    assert.equal(r3.req.body.name, 'Wes');
+  });
+
+  test('Guardian / Parent Name → name; Student Name stays as an extra field', () => {
+    const r1 = runMiddleware({ site_id: 'dwj1hymv', Guardian: 'Pat Parent', Email: 'p@example.invalid' });
+    assert.equal(r1.req.body.name, 'Pat Parent');
+    const r2 = runMiddleware({ site_id: '5okxw6d6', 'Student Name': 'Kid', 'Parent Name': 'Mom', Phone: '5550104' });
+    assert.equal(r2.req.body.name, 'Mom');
+    assert.equal(r2.req.body['Student Name'], 'Kid');
+  });
+
+  test('a literal name field still wins over aliases (no clobbering)', () => {
+    const { req } = runMiddleware({ site_id: 'x', name: 'Real Name', contact_name: 'Other', 'f-name': 'Third', email: 'a@b.invalid' });
+    assert.equal(req.body.name, 'Real Name');
+  });
+
+  test('"contact" with neither an email nor 7+ digits is ignored (not guessed)', () => {
+    const { req, nextCalled } = runMiddleware({ site_id: 'x', name: 'A', contact: 'call me' });
+    assert.equal(req.body.email, undefined);
+    assert.equal(req.body.phone, undefined);
+    assert.equal(nextCalled, false);
+  });
+
+  test('narrow prefix rule: company_name / business_name are NOT taken as the visitor name', () => {
+    const { req } = runMiddleware({ site_id: 'x', company_name: 'Acme', business_name: 'Acme LLC', email: 'a@b.invalid' });
+    assert.equal(req.body.name, undefined);
+  });
+
   test('lowercase full_name still works', () => {
     const { req, nextCalled } = runMiddleware({
       site_id: 'x',
