@@ -3,6 +3,11 @@
 // Imported lazily (require inside function) to avoid circular-module issues
 // when tests stub insertSubmission before requiring this module.
 function logFailedSubmission(req, reason) {
+  // Publish-time smoke tests (POST /submit?_test=1) promise "no Supabase
+  // insert". A failing smoke test was still writing a failed row here, which
+  // showed up as a fake lost lead (20 such rows Oct 1 - Dec 2). The caller
+  // still gets the 400 + reason in the response.
+  if (req.query && req.query._test === '1') return;
   try {
     const { insertSubmission } = require('../services/submissions-store');
     const { site_id, name, email, phone, message } = req.body || {};
