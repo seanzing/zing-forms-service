@@ -191,6 +191,21 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(req.body.phone, '555-0000');
   });
 
+  test('Duda labels with trailing colon / asterisk / (Required) resolve (real repro: Antonio\'s vhyntdld)', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'vhyntdld',
+      'dmform-0': 'Tony Customer', 'label-dmform-0': 'Name:',
+      'dmform-1': 'tc@example.invalid', 'label-dmform-1': 'Email:',
+      'dmform-2': '555-0102', 'label-dmform-2': 'Phone *',
+      'dmform-3': 'Car will not start', 'label-dmform-3': 'Message (Required)',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Tony Customer');
+    assert.equal(req.body.email, 'tc@example.invalid');
+    assert.equal(req.body.phone, '555-0102');
+    assert.equal(req.body.message, 'Car will not start');
+  });
+
   test('lowercase full_name still works', () => {
     const { req, nextCalled } = runMiddleware({
       site_id: 'x',

@@ -61,10 +61,13 @@ function normalizeDudaFields(body) {
   if (dmKeys.length === 0) return; // not a Duda form
 
   dmKeys.forEach(key => {
-    const idx = key.replace('dmform-', '');
-    const label = (body[`label-${key}`] || '').toLowerCase().trim();
+    const raw = (body[`label-${key}`] || '').toLowerCase().trim();
+    // Duda labels often carry punctuation: "Name:", "Email:", "Phone *",
+    // "Name (Required)". Without stripping it, "name:" missed the map and
+    // every lead was rejected (real repro: Antonio's vhyntdld, 9 leads).
+    const label = raw.replace(/\(required\)/g, '').replace(/[*:]+/g, ' ').replace(/\s+/g, ' ').trim();
     const value = body[key];
-    const mapped = LABEL_MAP[label];
+    const mapped = LABEL_MAP[label] || LABEL_MAP[raw];
     if (mapped && value) body[mapped] = value;
   });
 }
