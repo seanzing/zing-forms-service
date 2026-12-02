@@ -210,13 +210,45 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.match(jsonPayload.error, /site_id/);
   });
 
-  test('missing name still 400s', () => {
-    const { statusCode, jsonPayload, nextCalled } = runMiddleware({
+  // 2026-12-02: a missing/unrecognised name no longer rejects a lead that
+  // carries an email or phone (real repro: Retro-man xj6w0429 sends
+  // `contact_name`, 21 leads rejected, 0 delivered).
+  test('missing name but email present → accepted (name left unset)', () => {
+    const { req, statusCode, nextCalled } = runMiddleware({
       site_id: 'x', email: 'a@b.com',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(statusCode, 200);
+    assert.equal(req.body.name, undefined);
+  });
+
+  test('missing name but phone present → accepted', () => {
+    const { nextCalled, statusCode } = runMiddleware({
+      site_id: 'x', contact_name: 'Ignored For Now', phone: '555-0101', message: 'Need AC repair',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(statusCode, 200);
+  });
+
+  test('fully blank submission (no name, no email, no phone) still 400s with the name reason', () => {
+    const { statusCode, jsonPayload, nextCalled } = runMiddleware({
+      site_id: 'x', name: '', email: '', phone: '', message: '',
     });
     assert.equal(nextCalled, false);
     assert.equal(statusCode, 400);
     assert.match(jsonPayload.error, /name/);
+  });
+
+  test('only site_id sent (unnamed inputs) still 400s', () => {
+    const { statusCode, nextCalled } = runMiddleware({ site_id: 'brp4zaze' });
+    assert.equal(nextCalled, false);
+    assert.equal(statusCode, 400);
+  });
+
+  test('whitespace-only email/phone does not count as contact', () => {
+    const { statusCode, nextCalled } = runMiddleware({ site_id: 'x', email: '   ', phone: ' ' });
+    assert.equal(nextCalled, false);
+    assert.equal(statusCode, 400);
   });
 
   test('missing both email and phone still 400s', () => {

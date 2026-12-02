@@ -184,12 +184,22 @@ function validateSubmission(req, res, next) {
     return res.status(400).json({ error: 'site_id is required.' });
   }
 
-  if (!req.body.name || req.body.name === '') {
+  const hasContact =
+    (email && String(email).trim() !== '') || (phone && String(phone).trim() !== '');
+
+  // A missing name no longer rejects a lead that has a way to reach the
+  // visitor (2026-12-02). Designs use dozens of name-field spellings
+  // (contact_name, f-name, Guardian, unnamed inputs, ...); rejecting on an
+  // unrecognised name threw away real leads that carried an email/phone
+  // (e.g. Retro-man xj6w0429: 21 leads, 0 delivered). Fully blank
+  // submissions are still rejected with the original reason string so
+  // existing reports keyed on it keep working.
+  if ((!req.body.name || req.body.name === '') && !hasContact) {
     logFailedSubmission(req, 'validation:name is required — raw fields: ' + Object.keys(req.body).join(', '));
     return res.status(400).json({ error: 'name is required.' });
   }
 
-  if ((!email || String(email).trim() === '') && (!phone || String(phone).trim() === '')) {
+  if (!hasContact) {
     logFailedSubmission(req, 'validation:email or phone is required');
     return res.status(400).json({ error: 'At least one of email or phone is required.' });
   }
