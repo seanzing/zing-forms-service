@@ -173,6 +173,40 @@ describe('sendEmail — recipient formatting', () => {
     assert.deepEqual(lastPayload.to, ['sales@biz.com', 'manager@biz.com', 'owner2@biz.com']);
   });
 
+  // 2026-12-02: leads without a name are now accepted (validateSubmission).
+  test('no name → subject uses the visitor email, body says "Not provided" (never "undefined")', async () => {
+    const res = await sendEmail({
+      site: { businessName: 'Retro Biz', ownerEmail: 'owner@biz.com' },
+      site_id: 'noname1',
+      name: undefined,
+      email: 'visitor@example.invalid',
+      phone: '5550101',
+      message: 'AC broken',
+      form_type: 'contact',
+    });
+    assert.equal(res.sent, true);
+    assert.equal(lastPayload.subject, 'New contact from visitor@example.invalid — Retro Biz');
+    assert.match(lastPayload.html_body, /Not provided/);
+    assert.doesNotMatch(lastPayload.subject + lastPayload.html_body, /undefined/);
+  });
+
+  test('no name and no email → subject falls back to the phone', async () => {
+    await sendEmail({
+      site: { businessName: 'Retro Biz', ownerEmail: 'owner@biz.com' },
+      site_id: 'noname2', name: '', phone: '5550101', form_type: 'contact',
+    });
+    assert.equal(lastPayload.subject, 'New contact from 5550101 — Retro Biz');
+  });
+
+  test('a real name is still used as before', async () => {
+    await sendEmail({
+      site: { businessName: 'Retro Biz', ownerEmail: 'owner@biz.com' },
+      site_id: 'named1', name: 'Jane Doe', email: 'j@d.invalid', form_type: 'contact',
+    });
+    assert.equal(lastPayload.subject, 'New contact from Jane Doe — Retro Biz');
+    assert.match(lastPayload.html_body, /Jane Doe/);
+  });
+
   test('multi-recipient: a comma-separated ownerEmail (no per-form override) also fans out', async () => {
     const res = await sendEmail({
       site: {

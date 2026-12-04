@@ -51,7 +51,11 @@ async function sendEmail({ site, site_id, name, email, phone, message, form_type
   const fromEmail = process.env.SMTP2GO_FROM_EMAIL || 'noreply@zing-work.com';
   const fromName = process.env.SMTP2GO_FROM_NAME || 'ZING Website Forms';
 
-  const subject = `New ${form_type} from ${name} — ${site.businessName}`;
+  // Leads may arrive without a name (see validateSubmission). Show the best
+  // available identifier instead of "undefined".
+  const hasName = name !== null && name !== undefined && String(name).trim() !== '';
+  const displayName = hasName ? name : (email || phone || 'a website visitor');
+  const subject = `New ${form_type} from ${displayName} — ${site.businessName}`;
   const timestamp = new Date().toISOString();
 
   // Fix B (2026-08-26): the renderer may have emitted a
@@ -71,7 +75,7 @@ async function sendEmail({ site, site_id, name, email, phone, message, form_type
       <table style="width: 100%; border-collapse: collapse; margin-top: 16px;">
         <tr>
           <td style="padding: 8px 12px; font-weight: bold; color: #555; width: 140px;">Name</td>
-          <td style="padding: 8px 12px;">${escapeHtml(name)}</td>
+          <td style="padding: 8px 12px;">${hasName ? escapeHtml(name) : '<em style="color:#888;">Not provided</em>'}</td>
         </tr>
         ${email ? `<tr>
           <td style="padding: 8px 12px; font-weight: bold; color: #555;">Email</td>

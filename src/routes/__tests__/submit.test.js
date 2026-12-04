@@ -177,7 +177,7 @@ function rawRequest({ method, path, headers, body }) {
       {
         hostname: url.hostname,
         port: url.port,
-        path: url.pathname,
+        path: url.pathname + url.search,
         method,
         headers,
       },
@@ -445,5 +445,59 @@ describe('POST /submit — multipart path (Fix A: file uploads)', () => {
     ]);
     assert.equal(res.status, 200);
     assert.equal(lastSmtpPayload.attachments, undefined);
+  });
+});
+
+// ── Smoke-test mode must never write rows (2026-12-02) ──────────────
+// Pixel's publish pipeline POSTs /submit?_test=1. A failing smoke test used
+// to write a failed row via logFailedSubmission, which looked like a lost
+// lead in reports. Real failures must still be logged.
+
+function postJsonTo(path, payload) {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8');
+  return rawRequest({
+    method: 'POST',
+    path,
+    headers: { 'Content-Type': 'application/json', 'Content-Length': body.length },
+    body,
+  });
+}
+
+// logFailedSubmission is fire-and-forget; give its promise a tick to land.
+const settle = () => new Promise((r) => setImmediate(r));
+
+describe('POST /submit — smoke-test mode (?_test=1) never writes rows', () => {
+  test('failing smoke test → 400 with reason, and NO row stored', async () => {
+    const res = await postJsonTo('/submit?_test=1', { site_id: 's1' });
+    await settle();
+    assert.equal(res.status, 400);
+    assert.match(res.json.error, /name/);
+    assert.equal(lastStoredRow, null);
+  });
+
+  test('passing smoke test → 200 test:true, no email, no row', async () => {
+    const res = await postJsonTo('/submit?_test=1', { site_id: 's1', name: 'Pixel Smoke Test', email: 'x@pixel-test.internal' });
+    await settle();
+    assert.equal(res.status, 200);
+    assert.equal(res.json.test, true);
+    assert.equal(lastSmtpPayload, null);
+    assert.equal(lastStoredRow, null);
+  });
+
+  test('a real (non-test) failing submission is still logged', async () => {
+    const res = await postJsonTo('/submit', { site_id: 's1' });
+    await settle();
+    assert.equal(res.status, 400);
+    assert.ok(lastStoredRow, 'expected a failed row for a real submission');
+    assert.equal(lastStoredRow.email_sent, false);
+    assert.match(lastStoredRow.email_error, /^validation:name is required/);
+  });
+
+  test('a real submission with email but no name is now delivered and stored', async () => {
+    const res = await postJsonTo('/submit', { site_id: 's1', contact_name: 'Jo', email: 'jo@example.invalid' });
+    await settle();
+    assert.equal(res.status, 200);
+    assert.ok(lastSmtpPayload, 'email should be sent');
+    assert.equal(lastStoredRow.email_sent, true);
   });
 });
