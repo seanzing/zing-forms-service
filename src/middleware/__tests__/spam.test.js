@@ -191,6 +191,180 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.equal(req.body.phone, '555-0000');
   });
 
+  test('Duda labels with trailing colon / asterisk / (Required) resolve (real repro: Antonio\'s vhyntdld)', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'vhyntdld',
+      'dmform-0': 'Tony Customer', 'label-dmform-0': 'Name:',
+      'dmform-1': 'tc@example.invalid', 'label-dmform-1': 'Email:',
+      'dmform-2': '555-0102', 'label-dmform-2': 'Phone *',
+      'dmform-3': 'Car will not start', 'label-dmform-3': 'Message (Required)',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Tony Customer');
+    assert.equal(req.body.email, 'tc@example.invalid');
+    assert.equal(req.body.phone, '555-0102');
+    assert.equal(req.body.message, 'Car will not start');
+  });
+
+  // ── 2026-12-02: spellings from live sites whose leads were all rejected ──
+  test('Retro-man: two inputs both named contact_name (array) → name "John Smith"', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'xj6w0429', contact_name: ['John', 'Smith'], phone: '385-555-0000', email: 'js@example.invalid',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'John Smith');
+  });
+
+  test('Kitchen & Bath: fname/lname + combined "contact" holding an email', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'r0v4dxfu', fname: 'Kay', lname: 'Bee', contact: 'kb@example.invalid', message: 'New kitchen',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Kay Bee');
+    assert.equal(req.body.email, 'kb@example.invalid');
+  });
+
+  test('Hookline: hl-name + hl-contact holding a phone + hl-msg', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'gdlk49lk', 'hl-name': 'Hank', 'hl-contact': '(555) 010-2030', 'hl-msg': 'Tow needed',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Hank');
+    assert.equal(req.body.phone, '(555) 010-2030');
+    assert.equal(req.body.message, 'Tow needed');
+  });
+
+  test('prefixed fields: f-name / cf-email / wa_phone / f-msg', () => {
+    const r1 = runMiddleware({ site_id: '35av3k2s', 'f-name': 'Kim', 'f-email': 'k@example.invalid', 'f-msg': 'Fence' });
+    assert.equal(r1.req.body.name, 'Kim');
+    assert.equal(r1.req.body.email, 'k@example.invalid');
+    assert.equal(r1.req.body.message, 'Fence');
+    const r2 = runMiddleware({ site_id: 'g3ytdhu8', 'cf-name': 'Sam', 'cf-phone': '5550103' });
+    assert.equal(r2.req.body.name, 'Sam');
+    assert.equal(r2.req.body.phone, '5550103');
+    const r3 = runMiddleware({ site_id: 'j5jh9fjg', wa_name: 'Wes', wa_email: 'w@example.invalid' });
+    assert.equal(r3.req.body.name, 'Wes');
+  });
+
+  test('Guardian / Parent Name → name; Student Name stays as an extra field', () => {
+    const r1 = runMiddleware({ site_id: 'dwj1hymv', Guardian: 'Pat Parent', Email: 'p@example.invalid' });
+    assert.equal(r1.req.body.name, 'Pat Parent');
+    const r2 = runMiddleware({ site_id: '5okxw6d6', 'Student Name': 'Kid', 'Parent Name': 'Mom', Phone: '5550104' });
+    assert.equal(r2.req.body.name, 'Mom');
+    assert.equal(r2.req.body['Student Name'], 'Kid');
+  });
+
+  test('a literal name field still wins over aliases (no clobbering)', () => {
+    const { req } = runMiddleware({ site_id: 'x', name: 'Real Name', contact_name: 'Other', 'f-name': 'Third', email: 'a@b.invalid' });
+    assert.equal(req.body.name, 'Real Name');
+  });
+
+  test('Energy Savers / Crime Decon: a "Reply" field routes by value', () => {
+    const r1 = runMiddleware({ site_id: 'ufw4pqfe', Name: 'Ed', Preference: 'Call', Reply: '555-010-2050', Details: 'Roof leak' });
+    assert.equal(r1.nextCalled, true);
+    assert.equal(r1.req.body.phone, '555-010-2050');
+    const r2 = runMiddleware({ site_id: 'uyncqgqq', name: 'Cee', reply: 'cee@example.invalid' });
+    assert.equal(r2.req.body.email, 'cee@example.invalid');
+  });
+
+  test('array-valued email / phone / message are flattened to strings (text columns)', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'x', name: 'A', email: ['a@b.invalid', ''], phone: ['555-0107'], message: ['Line one', 'Line two'],
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.email, 'a@b.invalid');
+    assert.equal(req.body.phone, '555-0107');
+    assert.equal(req.body.message, 'Line one Line two');
+  });
+
+  test('other array fields (checkbox groups) are left as arrays for the email to list', () => {
+    const { req } = runMiddleware({ site_id: 'x', name: 'A', email: 'a@b.invalid', services: ['Epoxy', 'Painting'] });
+    assert.deepEqual(req.body.services, ['Epoxy', 'Painting']);
+  });
+
+  test('"contact" with neither an email nor 7+ digits is ignored (not guessed)', () => {
+    const { req, nextCalled } = runMiddleware({ site_id: 'x', name: 'A', contact: 'call me' });
+    assert.equal(req.body.email, undefined);
+    assert.equal(req.body.phone, undefined);
+    assert.equal(nextCalled, false);
+  });
+
+  test('narrow prefix rule: company_name / business_name are NOT taken as the visitor name', () => {
+    const { req } = runMiddleware({ site_id: 'x', company_name: 'Acme', business_name: 'Acme LLC', email: 'a@b.invalid' });
+    assert.equal(req.body.name, undefined);
+  });
+
+  // ── _field_labels as a label source (2026-12-02) ──
+  test('Savon: dmform fields with no label-dmform companions resolve via _field_labels', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: '38brt9za',
+      _field_labels: JSON.stringify({ 'dmform-0': 'First name', 'dmform-4': 'Last name', 'dmform-1': 'Email address', 'dmform-2': 'Phone number', service: 'How can we help?', 'dmform-3': 'Message or comment' }),
+      'dmform-0': 'Sally', 'dmform-4': 'Vee', 'dmform-1': 'sv@example.invalid', 'dmform-2': '5550105', service: 'Windshield', 'dmform-3': '2019 Civic',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.name, 'Sally Vee');
+    assert.equal(req.body.email, 'sv@example.invalid');
+    assert.equal(req.body.phone, '5550105');
+  });
+
+  test('Care Notary: label "Name (Required)" style with punctuation resolves', () => {
+    const { req } = runMiddleware({
+      site_id: 'mq89fkjb',
+      _field_labels: { 'dmform-0': 'Name (Required)', 'dmform-1': 'Email:', 'dmform-2': 'Phone' },
+      'dmform-0': 'Nora', 'dmform-1': 'n@example.invalid', 'dmform-2': '',
+    });
+    assert.equal(req.body.name, 'Nora');
+    assert.equal(req.body.email, 'n@example.invalid');
+  });
+
+  test('a "Phone / Email" label routes by value', () => {
+    const { req } = runMiddleware({
+      site_id: 'x', _field_labels: '{"reach":"Phone / Email"}', reach: 'r@example.invalid', name: 'R',
+    });
+    assert.equal(req.body.email, 'r@example.invalid');
+  });
+
+  test('labels never override a key-based match (Retro-man ships a wrong label "Lname" for contact_name)', () => {
+    const { req } = runMiddleware({
+      site_id: 'xj6w0429', _field_labels: '{"contact_name":"Lname","phone":"Fphone"}', contact_name: ['John', 'Smith'], phone: '5550106',
+    });
+    assert.equal(req.body.name, 'John Smith');
+    assert.equal(req.body.last_name, undefined);
+  });
+
+  test('malformed _field_labels is ignored, not fatal', () => {
+    const { nextCalled } = runMiddleware({ site_id: 'x', _field_labels: '{not json', email: 'a@b.invalid' });
+    assert.equal(nextCalled, true);
+  });
+
+  // ── Duda forms with no labels at all (2026-12-02) ──
+  test('FIXitRus: unlabelled dmform values that are exactly an email / phone are used', () => {
+    const { req, nextCalled } = runMiddleware({
+      site_id: 'kmijcmi0', form_type: 'support',
+      'dmform-0': 'Fred', 'dmform-4': 'Fix', 'dmform-1': 'ff@example.invalid', 'dmform-2': '(555) 010-2040',
+      service: 'Kitchen remodel', city: 'Austin', 'dmform-3': 'Call me at 555 010 9999 after 5',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(req.body.email, 'ff@example.invalid');
+    assert.equal(req.body.phone, '(555) 010-2040');
+  });
+
+  test('a free-text dmform value that only contains a number is not taken as the phone', () => {
+    const { req } = runMiddleware({ site_id: 'x', 'dmform-3': 'Call me at 555 010 9999 after 5' });
+    assert.equal(req.body.phone, undefined);
+  });
+
+  test('a ZIP+4 in a dmform field is not taken as the phone', () => {
+    const { req } = runMiddleware({ site_id: 'x', 'dmform-5': '12345-6789', 'dmform-1': 'z@example.invalid' });
+    assert.equal(req.body.phone, undefined);
+    assert.equal(req.body.email, 'z@example.invalid');
+  });
+
+  test('value sniffing only applies to dmform-N, never to named fields', () => {
+    const { req } = runMiddleware({ site_id: 'x', referral: 'friend@example.invalid', name: 'A' });
+    assert.equal(req.body.email, undefined);
+  });
+
   test('lowercase full_name still works', () => {
     const { req, nextCalled } = runMiddleware({
       site_id: 'x',
@@ -210,13 +384,45 @@ describe('validateSubmission — existing behavior (regression checks)', () => {
     assert.match(jsonPayload.error, /site_id/);
   });
 
-  test('missing name still 400s', () => {
-    const { statusCode, jsonPayload, nextCalled } = runMiddleware({
+  // 2026-12-02: a missing/unrecognised name no longer rejects a lead that
+  // carries an email or phone (real repro: Retro-man xj6w0429 sends
+  // `contact_name`, 21 leads rejected, 0 delivered).
+  test('missing name but email present → accepted (name left unset)', () => {
+    const { req, statusCode, nextCalled } = runMiddleware({
       site_id: 'x', email: 'a@b.com',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(statusCode, 200);
+    assert.equal(req.body.name, undefined);
+  });
+
+  test('missing name but phone present → accepted', () => {
+    const { nextCalled, statusCode } = runMiddleware({
+      site_id: 'x', contact_name: 'Ignored For Now', phone: '555-0101', message: 'Need AC repair',
+    });
+    assert.equal(nextCalled, true);
+    assert.equal(statusCode, 200);
+  });
+
+  test('fully blank submission (no name, no email, no phone) still 400s with the name reason', () => {
+    const { statusCode, jsonPayload, nextCalled } = runMiddleware({
+      site_id: 'x', name: '', email: '', phone: '', message: '',
     });
     assert.equal(nextCalled, false);
     assert.equal(statusCode, 400);
     assert.match(jsonPayload.error, /name/);
+  });
+
+  test('only site_id sent (unnamed inputs) still 400s', () => {
+    const { statusCode, nextCalled } = runMiddleware({ site_id: 'brp4zaze' });
+    assert.equal(nextCalled, false);
+    assert.equal(statusCode, 400);
+  });
+
+  test('whitespace-only email/phone does not count as contact', () => {
+    const { statusCode, nextCalled } = runMiddleware({ site_id: 'x', email: '   ', phone: ' ' });
+    assert.equal(nextCalled, false);
+    assert.equal(statusCode, 400);
   });
 
   test('missing both email and phone still 400s', () => {

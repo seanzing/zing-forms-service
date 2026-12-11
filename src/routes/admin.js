@@ -65,7 +65,6 @@ router.post('/sites/:siteId', (req, res) => {
 router.patch('/sites/:siteId', (req, res) => {
   try {
     const { siteId } = req.params;
-    const existing = getSiteSync ? null : null; // use getSites()
     const current = getSites()[siteId];
     if (!current) {
       return res.status(404).json({ error: 'Site not found.' });
