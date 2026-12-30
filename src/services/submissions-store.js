@@ -81,29 +81,39 @@ async function insertSubmission(row) {
     console.warn('[submissions-store] Supabase not configured — skipping durable write');
     return null;
   }
-  try {
-    const { data, error } = await client
+  const payload = {
+    site_id: row.site_id,
+    form_type: row.form_type || 'contact',
+    name: row.name || null,
+    email: row.email || null,
+    phone: row.phone || null,
+    message: row.message || null,
+    extra: row.extra || null,
+    field_labels: row.field_labels && typeof row.field_labels === 'object' && !Array.isArray(row.field_labels) && Object.keys(row.field_labels).length > 0
+      ? row.field_labels
+      : null,
+    attachments: Array.isArray(row.attachments) && row.attachments.length > 0 ? row.attachments : null,
+    email_sent: !!row.email_sent,
+    email_error: row.email_error || null,
+    ip_hash: hashIp(row.ip, process.env.IP_HASH_SALT),
+    user_agent: (row.user_agent || '').slice(0, 400) || null,
+  };
+  const recaptchaFields = recaptchaInsertFields(row);
+
+  async function write(body) {
+    return client
       .from('form_submissions')
-      .insert({
-        site_id: row.site_id,
-        form_type: row.form_type || 'contact',
-        name: row.name || null,
-        email: row.email || null,
-        phone: row.phone || null,
-        message: row.message || null,
-        extra: row.extra || null,
-        field_labels: row.field_labels && typeof row.field_labels === 'object' && !Array.isArray(row.field_labels) && Object.keys(row.field_labels).length > 0
-          ? row.field_labels
-          : null,
-        attachments: Array.isArray(row.attachments) && row.attachments.length > 0 ? row.attachments : null,
-        email_sent: !!row.email_sent,
-        email_error: row.email_error || null,
-        ip_hash: hashIp(row.ip, process.env.IP_HASH_SALT),
-        user_agent: (row.user_agent || '').slice(0, 400) || null,
-        ...recaptchaInsertFields(row),
-      })
+      .insert(body)
       .select('id')
       .single();
+  }
+
+  try {
+    let { data, error } = await write({ ...payload, ...recaptchaFields });
+    if (error && Object.keys(recaptchaFields).length > 0 && /recaptcha_/i.test(error.message || '')) {
+      console.warn('[submissions-store] recaptcha columns missing, retrying without them:', error.message);
+      ({ data, error } = await write(payload));
+    }
     if (error) {
       console.error('[submissions-store] insert error:', error.message);
       return null;

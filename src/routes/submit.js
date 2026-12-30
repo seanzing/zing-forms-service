@@ -146,10 +146,13 @@ function isTraditionalPost(req) {
   return false;
 }
 
-// Rate limiter temporarily removed 2026-10-06 — per-IP key generator broken
-// (CF-Connecting-IP not being passed through correctly). Spam-filter middleware
-// still active. Re-add rateLimit once infra is understood.
-router.post('/', maybeMultipart, (req, res, next) => {
+function submitRateLimit(req, res, next) {
+  // Publish smoke tests POST ?_test=1 from one server IP; keep that path open.
+  if (req.query && req.query._test === '1') return next();
+  return rateLimit(req, res, next);
+}
+
+router.post('/', submitRateLimit, maybeMultipart, (req, res, next) => {
   const { site_id, name, ip } = {
     site_id: req.body.site_id,
     name: req.body.name,
@@ -223,6 +226,10 @@ router.post('/', maybeMultipart, (req, res, next) => {
         user_agent: req.headers['user-agent'] || null,
         ...recaptchaFields,
       }).catch((err) => console.error('[SUBMIT] insertSubmission (recaptcha) failed:', err.message));
+      if (traditional) {
+        const ref = req.headers.referer || '/';
+        return res.redirect(`${ref}${ref.includes('?') ? '&' : '?'}form=error`);
+      }
       return res.status(400).json({ error: 'Submission could not be verified. Please try again.' });
     }
 

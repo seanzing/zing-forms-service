@@ -4,7 +4,7 @@
  * Mode:
  *   off      — skip the check (default when keys are missing)
  *   monitor  — assess tokens when present, never reject
- *   enforce  — reject missing / invalid / wrong-host / wrong-action tokens
+ *   enforce  — reject missing / invalid / wrong-action tokens
  *
  * Score is recorded. A cutoff is applied only when RECAPTCHA_MIN_SCORE is set
  * and mode is enforce, so the first rollout can observe scores without
@@ -150,6 +150,12 @@ async function assessSubmission({ token, site, siteId, userAgent }) {
   try {
     assessment = await createAssessment(token, userAgent);
   } catch (err) {
+    const status = err && err.response && err.response.status;
+    console.error(
+      '[recaptcha] Google assessment failed:',
+      status ? `HTTP ${status}` : '',
+      (err && err.message) || String(err),
+    );
     const accepted = failOpen() || mode === 'monitor';
     return emptyResult('google_error', {
       checked: true,
@@ -182,9 +188,8 @@ async function assessSubmission({ token, site, siteId, userAgent }) {
   if (action && action !== expectedAction()) {
     return { ...base, accepted: mode !== 'enforce', outcome: 'wrong_action' };
   }
-  if (!hostnameAllowed(hostname, site, siteId)) {
-    return { ...base, accepted: mode !== 'enforce', outcome: 'wrong_hostname' };
-  }
+  // Hostname is recorded on the row. The Google key is configured to accept
+  // every domain, so this service does not reject on hostname.
 
   const minScoreRaw = process.env.RECAPTCHA_MIN_SCORE;
   const minScore = minScoreRaw === undefined || minScoreRaw === '' ? null : Number(minScoreRaw);

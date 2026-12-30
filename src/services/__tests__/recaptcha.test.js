@@ -136,12 +136,32 @@ describe('assessSubmission', () => {
     assert.equal(lastAssessPayload.event.expectedAction, 'contact_submit');
   });
 
-  test('enforce rejects a token from the wrong host', async () => {
+  test('enforce accepts a valid token from any hostname', async () => {
     process.env.RECAPTCHA_MODE = 'enforce';
     assessResponse.tokenProperties.hostname = 'other.com';
     const result = await assessSubmission({ token: 'tok', site, siteId: 's1' });
-    assert.equal(result.accepted, false);
-    assert.equal(result.outcome, 'wrong_hostname');
+    assert.equal(result.accepted, true);
+    assert.equal(result.outcome, 'ok');
+    assert.equal(result.hostname, 'other.com');
+  });
+
+  test('logs Google assessment failures without throwing', async () => {
+    process.env.RECAPTCHA_MODE = 'enforce';
+    assessError = Object.assign(new Error('Request failed with status code 403'), {
+      response: { status: 403 },
+    });
+    const errors = [];
+    const original = console.error;
+    console.error = (...args) => { errors.push(args.join(' ')); };
+    try {
+      const result = await assessSubmission({ token: 'tok', site, siteId: 's1' });
+      assert.equal(result.outcome, 'google_error');
+      assert.equal(result.accepted, true);
+      assert.match(errors.join('\n'), /Google assessment failed/);
+      assert.match(errors.join('\n'), /HTTP 403/);
+    } finally {
+      console.error = original;
+    }
   });
 
   test('does not reject on score unless RECAPTCHA_MIN_SCORE is set', async () => {

@@ -96,13 +96,22 @@ async function getSite(siteId) {
   const sb = getSupabaseClient();
   if (sb) {
     try {
-      const { data, error } = await sb
-        .from('sites')
-        .select('id, business_name, owner_email, form_recipients, live_url, preview_url, friendly_url, subdomain_slug')
-        .eq('id', siteId)
-        .maybeSingle();
+      const BASE_COLS = 'id, business_name, owner_email, form_recipients, live_url, preview_url';
+      const FULL_COLS = `${BASE_COLS}, friendly_url, subdomain_slug`;
+      const lookup = (cols) => sb.from('sites').select(cols).eq('id', siteId).maybeSingle();
 
-      if (!error && data && data.owner_email) {
+      let { data, error } = await lookup(FULL_COLS);
+      if (error && /friendly_url|subdomain_slug/i.test(error.message || '')) {
+        console.warn(
+          `[SITES] Supabase lookup missing hostname columns for ${siteId}, retrying without them:`,
+          error.message,
+        );
+        ({ data, error } = await lookup(BASE_COLS));
+      }
+
+      if (error) {
+        console.warn(`[SITES] Supabase lookup failed for ${siteId}:`, error.message);
+      } else if (data && data.owner_email) {
         const config = {
           businessName: data.business_name || siteId,
           ownerEmail: data.owner_email,

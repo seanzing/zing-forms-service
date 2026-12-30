@@ -501,3 +501,40 @@ describe('POST /submit — smoke-test mode (?_test=1) never writes rows', () => 
     assert.equal(lastStoredRow.email_sent, true);
   });
 });
+
+describe('POST /submit — recaptcha enforce and traditional posts', () => {
+  const savedMode = process.env.RECAPTCHA_MODE;
+
+  after(() => {
+    if (savedMode === undefined) delete process.env.RECAPTCHA_MODE;
+    else process.env.RECAPTCHA_MODE = savedMode;
+  });
+
+  test('JSON posts without a token are rejected in enforce', async () => {
+    process.env.RECAPTCHA_MODE = 'enforce';
+    const res = await postJsonTo('/submit', { site_id: 's1', name: 'Jo', email: 'jo@example.invalid' });
+    await settle();
+    assert.equal(res.status, 400);
+    assert.match(res.json.error, /could not be verified/i);
+    assert.equal(lastStoredRow.email_error, 'recaptcha:missing_token');
+  });
+
+  test('traditional browser posts without a token redirect to form=error', async () => {
+    process.env.RECAPTCHA_MODE = 'enforce';
+    const body = Buffer.from('site_id=s1&name=Jo&email=jo%40example.invalid', 'utf8');
+    const res = await rawRequest({
+      method: 'POST',
+      path: '/submit',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': body.length,
+        Accept: 'text/html',
+        Referer: 'https://example.invalid/contact.html',
+      },
+      body,
+    });
+    await settle();
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.location, 'https://example.invalid/contact.html?form=error');
+  });
+});
