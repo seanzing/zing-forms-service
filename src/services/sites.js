@@ -85,9 +85,12 @@ loadLegacy();
 async function getSite(siteId) {
   if (!siteId) return null;
 
-  // 1. Cache
+  // 1. Cache. Admin-registered entries may lack hostname fields needed
+  // for reCAPTCHA; fall through to Supabase when those fields are absent.
   const cached = cacheGet(siteId);
-  if (cached) return cached;
+  if (cached && (cached.source === 'supabase' || cached.source === 'legacy')) {
+    return cached;
+  }
 
   // 2. Supabase
   const sb = getSupabaseClient();
@@ -95,7 +98,7 @@ async function getSite(siteId) {
     try {
       const { data, error } = await sb
         .from('sites')
-        .select('id, business_name, owner_email, form_recipients')
+        .select('id, business_name, owner_email, form_recipients, live_url, preview_url, friendly_url, subdomain_slug')
         .eq('id', siteId)
         .maybeSingle();
 
@@ -113,6 +116,10 @@ async function getSite(siteId) {
           // via the Pixel dashboard's "Form Recipients" section.
           formRecipients: (data.form_recipients && typeof data.form_recipients === 'object') ? data.form_recipients : {},
           formTypes: ['contact'],
+          liveUrl: data.live_url || null,
+          previewUrl: data.preview_url || null,
+          friendlyUrl: data.friendly_url || null,
+          subdomainSlug: data.subdomain_slug || null,
           source: 'supabase',
         };
         cacheSet(siteId, config);

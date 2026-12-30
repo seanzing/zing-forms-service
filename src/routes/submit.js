@@ -6,6 +6,7 @@ const { maybeMultipart } = require('../middleware/upload');
 const { getSite } = require('../services/sites');
 const { sendEmail } = require('../services/email');
 const { insertSubmission } = require('../services/submissions-store');
+const { readToken, assessSubmission, recaptchaRowFields } = require('../services/recaptcha');
 const fs = require('fs');
 const path = require('path');
 
@@ -20,6 +21,9 @@ const STANDARD_FIELDS = new Set([
   // customer answer, and must never render as an "Additional Details"
   // row in the operator email.
   '_field_labels',
+  // reCAPTCHA token is assessment metadata, never a lead field.
+  'g_recaptcha_response',
+  'recaptcha_token',
 ]);
 
 /**
@@ -196,6 +200,32 @@ router.post('/', maybeMultipart, (req, res, next) => {
       return res.status(404).json({ error: 'Unknown site.' });
     }
 
+    const recaptcha = await assessSubmission({
+      token: readToken(req.body),
+      site,
+      siteId: site_id,
+      userAgent: req.headers['user-agent'] || null,
+    });
+    const recaptchaFields = recaptchaRowFields(recaptcha);
+    if (!recaptcha.accepted) {
+      console.log(`[SUBMIT] result=recaptcha_rejected site_id=${site_id} outcome=${recaptcha.outcome}`);
+      insertSubmission({
+        site_id,
+        form_type,
+        name,
+        email,
+        phone,
+        message,
+        extra: extras,
+        email_sent: false,
+        email_error: `recaptcha:${recaptcha.outcome}`,
+        ip: req.ip,
+        user_agent: req.headers['user-agent'] || null,
+        ...recaptchaFields,
+      }).catch((err) => console.error('[SUBMIT] insertSubmission (recaptcha) failed:', err.message));
+      return res.status(400).json({ error: 'Submission could not be verified. Please try again.' });
+    }
+
     // If no owner email configured, log and accept silently — don't send to a wrong address
     if (!site.ownerEmail) {
       console.log(`[SUBMIT] result=no_owner_email site_id=${site_id} — submission logged only`);
@@ -211,6 +241,7 @@ router.post('/', maybeMultipart, (req, res, next) => {
         email_error: 'no_owner_email: site has no recipient configured in Pixel',
         ip: req.ip,
         user_agent: req.headers['user-agent'] || null,
+        ...recaptchaFields,
       }).catch((err) => console.error('[SUBMIT] insertSubmission (no_owner_email) failed:', err.message));
       try {
         fs.appendFileSync(logFile, JSON.stringify({
@@ -286,6 +317,7 @@ router.post('/', maybeMultipart, (req, res, next) => {
       email_error: emailError,
       ip: req.ip,
       user_agent: req.headers['user-agent'] || null,
+      ...recaptchaFields,
     }).catch((err) => console.error('[SUBMIT] insertSubmission failed:', err.message));
 
     if (!emailSent) {

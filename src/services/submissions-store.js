@@ -35,6 +35,18 @@ function hashIp(ip, salt) {
   return h.digest('hex').slice(0, 24);
 }
 
+function recaptchaInsertFields(row) {
+  if (!row || !row.recaptcha_outcome) return {};
+  return {
+    recaptcha_score: row.recaptcha_score ?? null,
+    recaptcha_action: row.recaptcha_action || null,
+    recaptcha_hostname: row.recaptcha_hostname || null,
+    recaptcha_valid: typeof row.recaptcha_valid === 'boolean' ? row.recaptcha_valid : null,
+    recaptcha_reasons: Array.isArray(row.recaptcha_reasons) ? row.recaptcha_reasons : null,
+    recaptcha_outcome: row.recaptcha_outcome,
+  };
+}
+
 /**
  * Record a submission. Non-fatal — logs on failure and returns null so the
  * calling submit handler keeps returning success to the site visitor.
@@ -88,6 +100,7 @@ async function insertSubmission(row) {
         email_error: row.email_error || null,
         ip_hash: hashIp(row.ip, process.env.IP_HASH_SALT),
         user_agent: (row.user_agent || '').slice(0, 400) || null,
+        ...recaptchaInsertFields(row),
       })
       .select('id')
       .single();
