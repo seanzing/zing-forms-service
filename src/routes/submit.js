@@ -1,6 +1,5 @@
 const express = require('express');
 const router = express.Router();
-const rateLimit = require('../middleware/rateLimit');
 const { checkHoneypot, validateSubmission } = require('../middleware/spam');
 const { maybeMultipart } = require('../middleware/upload');
 const { getSite } = require('../services/sites');
@@ -146,13 +145,7 @@ function isTraditionalPost(req) {
   return false;
 }
 
-function submitRateLimit(req, res, next) {
-  // Publish smoke tests POST ?_test=1 from one server IP; keep that path open.
-  if (req.query && req.query._test === '1') return next();
-  return rateLimit(req, res, next);
-}
-
-router.post('/', submitRateLimit, maybeMultipart, (req, res, next) => {
+router.post('/', maybeMultipart, (req, res, next) => {
   const { site_id, name, ip } = {
     site_id: req.body.site_id,
     name: req.body.name,

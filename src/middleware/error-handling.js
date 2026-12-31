@@ -29,7 +29,7 @@
  *
  * Both handlers below always respond with a JSON body and a stable
  * `{ error: string }` shape, matching every other error response this
- * service already returns (see submit.js, upload.js, rateLimit.js) so
+ * service already returns (see submit.js, upload.js) so
  * every client-side `.json()` call succeeds and `err.body.error` is
  * always a readable string.
  */

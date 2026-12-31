@@ -67,17 +67,6 @@ Module._load = function (request, parent, ...rest) {
 process.env.EMAIL_RETRY_DELAYS_MS = '0,0,0';
 process.env.SMTP2GO_API_KEY = 'test-key';
 
-// Bypass the express-rate-limit middleware for tests (10 submits / 15min
-// would trip immediately). We monkey-patch it at load time.
-require.cache[require.resolve('../../middleware/rateLimit')] = {
-  exports: (req, _res, next) => next(),
-  loaded: true,
-  id: require.resolve('../../middleware/rateLimit'),
-  filename: require.resolve('../../middleware/rateLimit'),
-  children: [],
-  paths: [],
-};
-
 // Now require the router (all module-load-time stubs are in place)
 const express = require('express');
 const submitRouter = require('../submit');

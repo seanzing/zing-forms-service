@@ -9,18 +9,9 @@ const { notFoundHandler, globalErrorHandler } = require('./middleware/error-hand
 const app = express();
 const PORT = process.env.PORT || 3006;
 
-// Required for express-rate-limit (and req.ip generally) to see the real
-// visitor IP instead of Railway's own reverse-proxy address. Without this,
-// Express ignores X-Forwarded-For entirely and req.ip resolves to the
-// proxy's socket peer for EVERY request — meaning the /submit rate limiter
-// (10 req / 15 min, see middleware/rateLimit.js) was keyed on a single
-// shared bucket for the ENTIRE service, across every site and every real
-// visitor, not per-visitor as intended. Confirmed 2026-10-06: spoofing
-// different X-Forwarded-For values had zero effect on the limiter's
-// remaining-count header, and 5 plain sequential curl requests from one
-// machine was enough to trip a 429 for a real Ten4 contact-form submitter
-// on an unrelated session. `1` trusts exactly one hop (Railway's edge
-// proxy), which matches Railway's network topology.
+// req.ip uses X-Forwarded-For only when Express trusts the reverse proxy.
+// `1` trusts Railway's edge hop so submit logs show the visitor address
+// instead of the proxy's own socket peer.
 app.set('trust proxy', 1);
 
 app.use(cors());
